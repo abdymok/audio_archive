@@ -65,6 +65,15 @@ main { max-width: 36rem; margin: 0 auto; padding: 4.5rem 1rem 8rem; }
 }
 .lede { margin: 1.6rem 0 0; color: var(--muted); font-size: .95rem; }
 .lede a { color: inherit; }
+.listen-all {
+  display: inline-flex; align-items: center; gap: .55rem;
+  margin-top: 1.1rem; padding: .4rem .65rem;
+  border: 1px solid var(--rule); color: var(--text);
+  font-size: .88rem; text-align: left;
+}
+.listen-all span { color: var(--muted); font-size: .82rem; }
+.listen-all:hover { border-color: var(--text); }
+
 
 nav.contents { margin: 2.6rem 0 0; border-top: 1px solid var(--rule); }
 nav.contents ol { list-style: none; margin: 0; padding: 0; }
@@ -152,6 +161,7 @@ footer a { color: inherit; }
   <header class="masthead">
     <h1>A record of days</h1>
     <p class="lede">From <a href="https://abdymok.substack.com">ukraine@war</a>, a daily dispatch series written from Kyiv, January 2019 to November 27, 2026. Nine parts, about 57 minutes. Each part plays on into the next.</p>
+    <button class="listen-all" id="listen-all" type="button">▶ Listen from the beginning <span>· 9 parts · about 57 minutes</span></button>
   </header>
 
   <nav class="contents" aria-label="Parts">
@@ -421,7 +431,11 @@ footer a { color: inherit; }
     var playing = !audio.paused;
     sections.forEach(function (s, i) { s.classList.toggle("current", i === current); });
     Array.prototype.forEach.call(tocItems, function (li, i) { li.classList.toggle("current", i === current); });
-    buttons.forEach(function (b) {
+    document.getElementById("listen-all").addEventListener("click", function () {
+    play(0);
+  });
+
+  buttons.forEach(function (b) {
       var on = +b.dataset.i === current && playing;
       b.classList.toggle("playing", on);
       b.setAttribute("aria-label", (on ? "Pause " : "Play ") + TRACKS[+b.dataset.i].title);
