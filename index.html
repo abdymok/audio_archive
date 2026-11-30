@@ -66,13 +66,16 @@ main { max-width: 36rem; margin: 0 auto; padding: 4.5rem 1rem 8rem; }
 .lede { margin: 1.6rem 0 0; color: var(--muted); font-size: .95rem; }
 .lede a { color: inherit; }
 .listen-all {
-  display: inline-flex; align-items: center; gap: .55rem;
-  margin-top: 1.1rem; padding: .4rem .65rem;
+  display: inline-block;
+  margin-top: 1.1rem; padding: .45rem .7rem;
   border: 1px solid var(--rule); color: var(--text);
   font-size: .88rem; text-align: left;
 }
-.listen-all span { color: var(--muted); font-size: .82rem; }
+.listen-all .meta { color: var(--muted); font-size: .82rem; }
 .listen-all:hover { border-color: var(--text); }
+.restart { display: block; margin-top: .45rem; color: var(--muted); font-size: .82rem; text-decoration: underline; text-underline-offset: 3px; }
+.restart:hover { color: var(--text); }
+.restart[hidden] { display: none; }
 
 
 nav.contents { margin: 2.6rem 0 0; border-top: 1px solid var(--rule); }
@@ -128,8 +131,14 @@ footer a { color: inherit; }
 .player.active { transform: none; }
 .player-inner {
   max-width: 36rem; margin: 0 auto; padding: .6rem 1rem calc(.7rem + env(safe-area-inset-bottom));
-  display: grid; grid-template-columns: auto auto 1fr; gap: .2rem .9rem; align-items: center;
+  display: grid; grid-template-columns: auto auto auto 1fr auto; gap: .2rem .8rem; align-items: center;
 }
+.player .fwd, .player .speed { font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.player .fwd:hover, .player .speed:hover { color: var(--text); }
+.player .speed { min-width: 2.4rem; text-align: right; }
+.player .parts { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: .8rem; font-size: .78rem; color: var(--muted); }
+.player .parts button:hover { color: var(--text); }
+.player .parts button:disabled { visibility: hidden; }
 .player .toggle { width: 2.2rem; height: 2.2rem; display: grid; place-items: center; border: 1px solid var(--rule); border-radius: 50%; }
 .player .toggle .icon { width: .75rem; height: .85rem; left: 1px; }
 .player .toggle.playing .icon { left: 0; }
@@ -161,7 +170,8 @@ footer a { color: inherit; }
   <header class="masthead">
     <h1>A record of days</h1>
     <p class="lede">From <a href="https://abdymok.substack.com">ukraine@war</a>, a daily dispatch series written from Kyiv, January 2019 to November 27, 2026. Nine parts, about 57 minutes. Each part plays on into the next.</p>
-    <button class="listen-all" id="listen-all" type="button">▶ Listen from the beginning <span>· 9 parts · about 57 minutes</span></button>
+    <button class="listen-all" id="listen-all" type="button">▶ <span id="listen-label">Listen from the beginning</span> <span class="meta" id="listen-meta">· 9 parts · about 57 minutes</span></button>
+    <button class="restart" id="restart" type="button" hidden>or start again from the beginning</button>
   </header>
 
   <nav class="contents" aria-label="Parts">
@@ -387,8 +397,11 @@ footer a { color: inherit; }
   <div class="player-inner">
     <button class="toggle" id="toggle" aria-label="Play"><span class="icon" aria-hidden="true"></span></button>
     <button class="back" id="back" aria-label="Back 15 seconds">&minus;15</button>
+    <button class="fwd" id="fwd" aria-label="Forward 30 seconds">+30</button>
     <div class="info"><span class="now" id="now"></span><span class="time" id="time">0:00</span></div>
+    <button class="speed" id="speed" aria-label="Playback speed">1&times;</button>
     <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Position in part">
+    <div class="parts"><button id="prev" type="button">&lsaquo; Previous part</button><span id="count"></span><button id="next" type="button">Next part &rsaquo;</button></div>
   </div>
 </div>
 
@@ -397,18 +410,33 @@ footer a { color: inherit; }
 <script>
 (function () {
   var TRACKS = [{"src": "preamble.mp3", "title": "Preamble"}, {"src": "part2.mp3", "title": "Before the rupture"}, {"src": "part3.mp3", "title": "Prelude to war"}, {"src": "part4.mp3", "title": "The first four months"}, {"src": "part5.mp3", "title": "The long middle"}, {"src": "part6.mp3", "title": "The year of the long argument"}, {"src": "part7.mp3", "title": "The year of the thinning line"}, {"src": "part8.mp3", "title": "The year of the peace process"}, {"src": "part9.mp3", "title": "The year of two clocks"}];
+  var SPEEDS = [1, 1.25, 1.5, 2, 0.8];
+  var STORE = "record-of-days";
   var audio = document.getElementById("audio");
   var player = document.getElementById("player");
   var toggle = document.getElementById("toggle");
   var seek = document.getElementById("seek");
   var now = document.getElementById("now");
   var timeEl = document.getElementById("time");
+  var countEl = document.getElementById("count");
+  var prevBtn = document.getElementById("prev");
+  var nextBtn = document.getElementById("next");
+  var speedBtn = document.getElementById("speed");
+  var listenAll = document.getElementById("listen-all");
+  var listenLabel = document.getElementById("listen-label");
+  var listenMeta = document.getElementById("listen-meta");
+  var restart = document.getElementById("restart");
   var sections = Array.prototype.slice.call(document.querySelectorAll("section[data-i]"));
   var buttons = Array.prototype.slice.call(document.querySelectorAll(".play"));
-  var current = -1, seeking = false;
-  var transitionTimer = null;
+  var current = -1, seeking = false, pendingTime = 0, lastSaved = 0, prefetched = {}, failed = null;
   var startedTracks = {};
   var progressMilestones = {};
+
+  // Remembered place and speed (per listener, in this browser only)
+  function load() { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return {}; } }
+  function save(obj) { try { localStorage.setItem(STORE, JSON.stringify(obj)); } catch (e) {} }
+  var saved = load();
+  var speed = SPEEDS.indexOf(saved.speed) >= 0 ? saved.speed : 1;
 
   // Contents list
   var toc = document.getElementById("toc");
@@ -427,62 +455,137 @@ footer a { color: inherit; }
     return Math.floor(t / 60) + ":" + ("0" + (t % 60)).slice(-2);
   }
 
+  function hasResume() {
+    return typeof saved.i === "number" && saved.i >= 0 && saved.i < TRACKS.length &&
+      (saved.i > 0 || (saved.t || 0) > 10);
+  }
+
+  function updateListenButton() {
+    if (current < 0 && hasResume()) {
+      listenLabel.textContent = "Resume";
+      listenMeta.textContent = "· " + TRACKS[saved.i].title + ", " + fmt(saved.t || 0);
+      restart.hidden = false;
+    } else {
+      listenLabel.textContent = "Listen from the beginning";
+      listenMeta.textContent = "· 9 parts · about 57 minutes";
+      restart.hidden = true;
+    }
+  }
+
+  function remember(force) {
+    if (current < 0) return;
+    var t = audio.currentTime || 0;
+    if (!force && Math.abs(t - lastSaved) < 5) return;
+    lastSaved = t;
+    saved.i = current; saved.t = t; saved.speed = speed;
+    save(saved);
+  }
+
   function mark() {
     var playing = !audio.paused;
     sections.forEach(function (s, i) { s.classList.toggle("current", i === current); });
     Array.prototype.forEach.call(tocItems, function (li, i) { li.classList.toggle("current", i === current); });
-    document.getElementById("listen-all").addEventListener("click", function () {
-    play(0);
-  });
-
-  buttons.forEach(function (b) {
+    buttons.forEach(function (b) {
       var on = +b.dataset.i === current && playing;
       b.classList.toggle("playing", on);
       b.setAttribute("aria-label", (on ? "Pause " : "Play ") + TRACKS[+b.dataset.i].title);
     });
     toggle.classList.toggle("playing", playing);
     toggle.setAttribute("aria-label", playing ? "Pause" : "Play");
+    if (current >= 0) {
+      countEl.textContent = "Part " + (current + 1) + " of " + TRACKS.length;
+      prevBtn.disabled = current === 0;
+      nextBtn.disabled = current === TRACKS.length - 1;
+    }
+  }
+
+  function applySpeed() {
+    audio.defaultPlaybackRate = speed;
+    audio.playbackRate = speed;
+    speedBtn.textContent = String(speed).replace(/^0\./, ".") + "×";
+    speedBtn.setAttribute("aria-label", "Playback speed " + speed + " times");
   }
 
   function setTrack(i, t) {
     current = i;
+    pendingTime = t || 0;
     audio.src = TRACKS[i].src;
+    audio.load();
+    applySpeed();
     now.textContent = TRACKS[i].title;
+    timeEl.textContent = fmt(pendingTime) + " / …";
+    seek.value = 0; seek.style.setProperty("--p", "0%");
     player.classList.add("active");
-    if (t) {
-      audio.addEventListener("loadedmetadata", function once() {
-        audio.removeEventListener("loadedmetadata", once);
-        audio.currentTime = t;
+    if ("mediaSession" in navigator && typeof MediaMetadata === "function") {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: TRACKS[i].title, artist: "Iskander", album: "A record of days",
+        artwork: [{ src: "A%20Record%20of%20Days%20Archive%20Banner%20(1).png", type: "image/png" }]
       });
     }
-    if ("mediaSession" in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: TRACKS[i].title, artist: "Iskander", album: "A record of days" });
-    }
+    updateListenButton();
     mark();
   }
 
   function play(i, t) {
-    if (transitionTimer !== null) {
-      clearTimeout(transitionTimer);
-      transitionTimer = null;
-    }
-    if (i !== current) setTrack(i, t);
+    if (failed) {
+      var f = failed; failed = null;
+      setTrack(i, typeof t === "number" ? t : (f.i === i ? f.t : 0));
+    } else if (i !== current) setTrack(i, t);
+    else if (typeof t === "number") audio.currentTime = t;
     var p = audio.play();
-    if (p && p.catch) p.catch(function () {});
+    if (p && p.catch) p.catch(function () { mark(); });
   }
+
+  function nudge(delta) {
+    if (current < 0) return;
+    var d = audio.duration || Infinity;
+    audio.currentTime = Math.min(Math.max(0, audio.currentTime + delta), d - 0.5);
+  }
+
+  audio.addEventListener("loadedmetadata", function () {
+    if (pendingTime) { audio.currentTime = pendingTime; pendingTime = 0; }
+    applySpeed();
+  });
+
+  listenAll.addEventListener("click", function () {
+    if (current < 0 && hasResume()) play(saved.i, saved.t);
+    else play(0, 0);
+  });
+  restart.addEventListener("click", function () { play(0, 0); });
 
   buttons.forEach(function (b) {
     b.addEventListener("click", function () {
       var i = +b.dataset.i;
-      if (i === current && !audio.paused) audio.pause(); else play(i);
+      if (i === current) { if (audio.paused) play(i); else audio.pause(); }
+      else if (current < 0 && saved.i === i && saved.t > 10) play(i, saved.t);
+      else play(i, 0);
     });
   });
   toggle.addEventListener("click", function () {
     if (current < 0) return play(0);
     if (audio.paused) play(current); else audio.pause();
   });
-  document.getElementById("back").addEventListener("click", function () {
-    audio.currentTime = Math.max(0, audio.currentTime - 15);
+  document.getElementById("back").addEventListener("click", function () { nudge(-15); });
+  document.getElementById("fwd").addEventListener("click", function () { nudge(30); });
+  prevBtn.addEventListener("click", function () { if (current > 0) play(current - 1, 0); });
+  nextBtn.addEventListener("click", function () { if (current < TRACKS.length - 1) play(current + 1, 0); });
+  speedBtn.addEventListener("click", function () {
+    speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+    applySpeed();
+    saved.speed = speed; save(saved);
+  });
+
+  // Space bar plays and pauses; arrow keys skip, unless typing or on a control
+  document.addEventListener("keydown", function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    var tag = (e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "button" || tag === "summary" || e.target.isContentEditable) return;
+    if (e.key === " " || e.key === "k") {
+      e.preventDefault();
+      if (current < 0) listenAll.click();
+      else if (audio.paused) play(current); else audio.pause();
+    } else if (current >= 0 && e.key === "ArrowLeft") { nudge(-15); }
+    else if (current >= 0 && e.key === "ArrowRight") { nudge(30); }
   });
 
   audio.addEventListener("play", function () {
@@ -495,25 +598,32 @@ footer a { color: inherit; }
     }
     mark();
   });
-  audio.addEventListener("pause", mark);
+  audio.addEventListener("pause", function () { remember(true); mark(); });
+
   audio.addEventListener("ended", function () {
-    if (typeof gtag === "function" && current >= 0) gtag("event", "audio_complete", {
+    if (current < 0) return;
+    if (typeof gtag === "function") gtag("event", "audio_complete", {
       audio_title: TRACKS[current].title,
       audio_part: current + 1
     });
-    // Advance every part, including the Preamble, into the next one.
-    if (current >= 0 && current < TRACKS.length - 1) {
-      var endedTrack = current;
-      var nextTrack = current + 1;
-      // Let the browser drain the finished track before replacing its source.
-      transitionTimer = setTimeout(function () {
-        transitionTimer = null;
-        if (current === endedTrack && audio.ended) play(nextTrack);
-      }, 250);
+    if (current < TRACKS.length - 1) {
+      // Go straight on to the next part. Starting it inside the "ended" event
+      // keeps phones playing with the screen locked.
+      play(current + 1, 0);
+      remember(true);
     } else {
+      saved.i = undefined; saved.t = 0; save(saved);
       mark();
     }
   });
+
+  audio.addEventListener("error", function () {
+    if (current < 0 || !audio.getAttribute("src")) return;
+    failed = { i: current, t: audio.currentTime || pendingTime || 0 };
+    timeEl.textContent = "Couldn't load. Press play to try again.";
+    mark();
+  });
+
   audio.addEventListener("timeupdate", function () {
     var d = audio.duration;
     timeEl.textContent = fmt(audio.currentTime) + " / " + fmt(d);
@@ -531,10 +641,19 @@ footer a { color: inherit; }
         }
       });
     }
+    // Fetch the start of the next part ahead of time so the hand-off has no gap
+    if (d && current >= 0 && current < TRACKS.length - 1 && d - audio.currentTime < 45 && !prefetched[current + 1]) {
+      prefetched[current + 1] = true;
+      var warm = new Audio();
+      warm.preload = "auto";
+      warm.muted = true;
+      warm.src = TRACKS[current + 1].src;
+    }
     if (!seeking && d) {
       seek.value = Math.round(audio.currentTime / d * 1000);
       seek.style.setProperty("--p", (seek.value / 10) + "%");
     }
+    remember(false);
   });
   seek.addEventListener("input", function () {
     seeking = true;
@@ -545,17 +664,26 @@ footer a { color: inherit; }
     if (audio.duration) audio.currentTime = seek.value / 1000 * audio.duration;
     seeking = false;
   });
+  window.addEventListener("pagehide", function () { remember(true); });
 
   if ("mediaSession" in navigator) {
     var ms = navigator.mediaSession;
-    try {
-      ms.setActionHandler("play", function () { play(current < 0 ? 0 : current); });
-      ms.setActionHandler("pause", function () { audio.pause(); });
-      ms.setActionHandler("previoustrack", function () { if (current > 0) play(current - 1); });
-      ms.setActionHandler("nexttrack", function () { if (current < TRACKS.length - 1) play(current + 1); });
-      ms.setActionHandler("seekbackward", function () { audio.currentTime = Math.max(0, audio.currentTime - 15); });
-    } catch (e) {}
+    var handlers = {
+      play: function () { if (current < 0) listenAll.click(); else play(current); },
+      pause: function () { audio.pause(); },
+      previoustrack: function () { if (current > 0) play(current - 1, 0); },
+      nexttrack: function () { if (current < TRACKS.length - 1) play(current + 1, 0); },
+      seekbackward: function () { nudge(-15); },
+      seekforward: function () { nudge(30); },
+      seekto: function (e) { if (e && typeof e.seekTime === "number") audio.currentTime = e.seekTime; }
+    };
+    Object.keys(handlers).forEach(function (k) {
+      try { ms.setActionHandler(k, handlers[k]); } catch (e) {}
+    });
   }
+
+  applySpeed();
+  updateListenButton();
 })();
 </script>
 </body>
