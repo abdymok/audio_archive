@@ -381,7 +381,6 @@ footer a { color: inherit; }
 <script>
 (function () {
   var TRACKS = [{"src": "preamble.mp3", "title": "Preamble"}, {"src": "part2.mp3", "title": "Before the rupture"}, {"src": "part3.mp3", "title": "Prelude to war"}, {"src": "part4.mp3", "title": "The first four months"}, {"src": "part5.mp3", "title": "The long middle"}, {"src": "part6.mp3", "title": "The year of the long argument"}, {"src": "part7.mp3", "title": "The year of the thinning line"}, {"src": "part8.mp3", "title": "The year of the peace process"}, {"src": "part9.mp3", "title": "The year of two clocks"}];
-  var KEY = "record-of-days:pos";
   var audio = document.getElementById("audio");
   var player = document.getElementById("player");
   var toggle = document.getElementById("toggle");
@@ -390,7 +389,7 @@ footer a { color: inherit; }
   var timeEl = document.getElementById("time");
   var sections = Array.prototype.slice.call(document.querySelectorAll("section[data-i]"));
   var buttons = Array.prototype.slice.call(document.querySelectorAll(".play"));
-  var current = -1, seeking = false, lastSave = 0;
+  var current = -1, seeking = false;
 
   // Contents list
   var toc = document.getElementById("toc");
@@ -407,12 +406,6 @@ footer a { color: inherit; }
     if (!isFinite(t)) t = 0;
     t = Math.floor(t);
     return Math.floor(t / 60) + ":" + ("0" + (t % 60)).slice(-2);
-  }
-  function save() {
-    try { localStorage.setItem(KEY, JSON.stringify({ i: current, t: audio.currentTime })); } catch (e) {}
-  }
-  function load() {
-    try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; }
   }
 
   function mark() {
@@ -466,13 +459,12 @@ footer a { color: inherit; }
   });
 
   audio.addEventListener("play", mark);
-  audio.addEventListener("pause", function () { mark(); save(); });
+  audio.addEventListener("pause", mark);
   audio.addEventListener("ended", function () {
     if (current < TRACKS.length - 1) {
       play(current + 1);
     } else {
       mark();
-      try { localStorage.removeItem(KEY); } catch (e) {}
     }
   });
   audio.addEventListener("timeupdate", function () {
@@ -482,7 +474,6 @@ footer a { color: inherit; }
       seek.value = Math.round(audio.currentTime / d * 1000);
       seek.style.setProperty("--p", (seek.value / 10) + "%");
     }
-    if (Date.now() - lastSave > 5000) { lastSave = Date.now(); save(); }
   });
   seek.addEventListener("input", function () {
     seeking = true;
@@ -503,13 +494,6 @@ footer a { color: inherit; }
       ms.setActionHandler("nexttrack", function () { if (current < TRACKS.length - 1) play(current + 1); });
       ms.setActionHandler("seekbackward", function () { audio.currentTime = Math.max(0, audio.currentTime - 15); });
     } catch (e) {}
-  }
-
-  // Resume where the listener left off (paused, ready to continue)
-  var saved = load();
-  if (saved && saved.i >= 0 && saved.i < TRACKS.length && (saved.i > 0 || saved.t > 5)) {
-    setTrack(saved.i, saved.t);
-    timeEl.textContent = "Resume at " + fmt(saved.t);
   }
 })();
 </script>
