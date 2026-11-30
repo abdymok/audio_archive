@@ -396,6 +396,7 @@ footer a { color: inherit; }
   var sections = Array.prototype.slice.call(document.querySelectorAll("section[data-i]"));
   var buttons = Array.prototype.slice.call(document.querySelectorAll(".play"));
   var current = -1, seeking = false;
+  var transitionTimer = null;
   var startedTracks = {};
   var progressMilestones = {};
 
@@ -447,6 +448,10 @@ footer a { color: inherit; }
   }
 
   function play(i, t) {
+    if (transitionTimer !== null) {
+      clearTimeout(transitionTimer);
+      transitionTimer = null;
+    }
     if (i !== current) setTrack(i, t);
     var p = audio.play();
     if (p && p.catch) p.catch(function () {});
@@ -483,7 +488,13 @@ footer a { color: inherit; }
       audio_part: current + 1
     });
     if (current < TRACKS.length - 1) {
-      play(current + 1);
+      var endedTrack = current;
+      var nextTrack = current + 1;
+      // Let the browser drain the finished track before replacing its source.
+      transitionTimer = setTimeout(function () {
+        transitionTimer = null;
+        if (current === endedTrack && audio.ended) play(nextTrack);
+      }, 250);
     } else {
       mark();
     }
