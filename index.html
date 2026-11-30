@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>A record of days</title>
 <meta name="description" content="A record of days: the ukraine@war dispatches from Kyiv, January 2019 to November 2026, in nine spoken parts.">
+<!-- Google Analytics 4: abdymok.github.io -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-S3ZLJ9QQWD"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-S3ZLJ9QQWD');
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
@@ -388,6 +396,8 @@ footer a { color: inherit; }
   var sections = Array.prototype.slice.call(document.querySelectorAll("section[data-i]"));
   var buttons = Array.prototype.slice.call(document.querySelectorAll(".play"));
   var current = -1, seeking = false;
+  var startedTracks = {};
+  var progressMilestones = {};
 
   // Contents list
   var toc = document.getElementById("toc");
@@ -456,9 +466,22 @@ footer a { color: inherit; }
     audio.currentTime = Math.max(0, audio.currentTime - 15);
   });
 
-  audio.addEventListener("play", mark);
+  audio.addEventListener("play", function () {
+    if (current >= 0 && !startedTracks[current]) {
+      startedTracks[current] = true;
+      if (typeof gtag === "function") gtag("event", "audio_start", {
+        audio_title: TRACKS[current].title,
+        audio_part: current + 1
+      });
+    }
+    mark();
+  });
   audio.addEventListener("pause", mark);
   audio.addEventListener("ended", function () {
+    if (typeof gtag === "function" && current >= 0) gtag("event", "audio_complete", {
+      audio_title: TRACKS[current].title,
+      audio_part: current + 1
+    });
     if (current < TRACKS.length - 1) {
       play(current + 1);
     } else {
@@ -468,6 +491,20 @@ footer a { color: inherit; }
   audio.addEventListener("timeupdate", function () {
     var d = audio.duration;
     timeEl.textContent = fmt(audio.currentTime) + " / " + fmt(d);
+    if (d && current >= 0 && typeof gtag === "function") {
+      var pct = Math.floor(audio.currentTime / d * 100);
+      [25, 50, 75].forEach(function (milestone) {
+        var key = current + ":" + milestone;
+        if (pct >= milestone && !progressMilestones[key]) {
+          progressMilestones[key] = true;
+          gtag("event", "audio_progress", {
+            audio_title: TRACKS[current].title,
+            audio_part: current + 1,
+            percent: milestone
+          });
+        }
+      });
+    }
     if (!seeking && d) {
       seek.value = Math.round(audio.currentTime / d * 1000);
       seek.style.setProperty("--p", (seek.value / 10) + "%");
