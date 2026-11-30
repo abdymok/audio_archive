@@ -487,7 +487,9 @@ footer a { color: inherit; }
       audio_title: TRACKS[current].title,
       audio_part: current + 1
     });
-    if (current < TRACKS.length - 1) {
+    // Diagnostic: let the Preamble end without replacing its source.
+    // This isolates any artefact caused by the first track's auto-advance.
+    if (current > 0 && current < TRACKS.length - 1) {
       var endedTrack = current;
       var nextTrack = current + 1;
       // Let the browser drain the finished track before replacing its source.
